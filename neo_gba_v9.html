@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEO GBA SYSTEM (v9)</title>
+<style>
+:root {
+  --bg:#08080f;--panel:#10101e;--border:#1e1e38;
+  --accent:#00ffcc;--accent2:#3a3aff;--dim:#3a3a6a;
+  --text:#c0c0e0;--warn:#ffcc00;--err:#ff4444;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{
+  height:100%;min-height:100vh;
+  background:var(--bg);color:var(--text);font-family:'Courier New',monospace;
+  display:flex;flex-direction:column;
+}
+.nav{
+  display:flex;justify-content:center;gap:12px;padding:14px 16px;
+  background:rgba(8,8,15,0.97);border-bottom:1px solid var(--border);
+  position:sticky;top:0;z-index:100;flex-shrink:0;
+}
+.nav-btn{
+  padding:8px 28px;border:1px solid var(--dim);background:transparent;color:var(--dim);
+  font-family:inherit;font-size:.7rem;letter-spacing:4px;text-transform:uppercase;
+  cursor:pointer;border-radius:4px;transition:all .2s;
+}
+.nav-btn.active{border-color:var(--accent);color:var(--accent);box-shadow:0 0 12px rgba(0,255,204,.2);}
+.nav-btn:hover:not(.active){border-color:#5a5a8a;color:#8888bb;}
+.tab{display:none;flex:1;}
+.tab.active{display:flex;flex-direction:column;align-items:center;padding:20px 16px 40px;overflow-y:auto;}
+
+/* PLAYER */
+.player-shell{
+  width:100%;max-width:720px;
+  background:linear-gradient(135deg,#12122a,#0a0a18);
+  border:2px solid var(--border);border-radius:16px;padding:20px;
+  display:flex;flex-direction:column;gap:14px;
+}
+.system-label{text-align:center;font-size:.55rem;letter-spacing:6px;color:var(--dim);text-transform:uppercase;}
+.screen-bezel{
+  background:#030308;border:3px solid #1a1a2e;border-radius:8px;padding:10px;
+  box-shadow:inset 0 0 30px #000000aa,0 0 0 1px #3a3a6a22;position:relative;
+}
+.screen-wrap{position:relative;}
+#player-canvas{
+  display:block;width:100%;height:auto;aspect-ratio:3/2;border-radius:2px;
+  image-rendering:pixelated;image-rendering:crisp-edges;min-height:160px;
+}
+.lcd-overlay{
+  position:absolute;inset:0;pointer-events:none;border-radius:2px;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.07) 2px,rgba(0,0,0,0.07) 3px);
+  mix-blend-mode:multiply;
+}
+.lcd-vignette{
+  position:absolute;inset:0;pointer-events:none;border-radius:2px;
+  background:radial-gradient(ellipse at center,transparent 65%,rgba(0,0,0,0.3) 100%);
+}
+.load-area{display:flex;flex-direction:column;gap:8px;}
+.load-drop{
+  display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;
+  border:1px dashed var(--dim);background:transparent;color:var(--dim);
+  font-family:inherit;font-size:.65rem;letter-spacing:2px;text-transform:uppercase;
+  border-radius:6px;cursor:pointer;transition:all .2s;width:100%;position:relative;
+}
+.load-drop:hover{border-color:var(--accent);color:var(--accent);}
+.load-drop input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+.rom-info{font-size:.6rem;color:var(--dim);text-align:center;letter-spacing:1px;padding:4px 0;display:none;}
+.rom-info.show{display:block;}
+.progress-area{display:flex;flex-direction:column;gap:6px;}
+.progress-track{width:100%;height:6px;background:#1a1a3a;border-radius:99px;cursor:pointer;position:relative;overflow:hidden;}
+.progress-fill{
+  position:absolute;left:0;top:0;bottom:0;
+  background:linear-gradient(to right,var(--accent2),var(--accent));border-radius:99px;transition:width .1s linear;
+}
+.progress-info{
+  display:flex;justify-content:space-between;align-items:center;
+  font-size:.6rem;letter-spacing:2px;color:var(--dim);text-transform:uppercase;
+}
+.status-dot{width:7px;height:7px;border-radius:50%;background:#2a2a5a;display:inline-block;margin-right:6px;transition:all .3s;}
+.status-dot.playing{background:var(--accent);box-shadow:0 0 6px var(--accent);animation:blink .8s ease-in-out infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.time-val{color:#6666cc;}
+.controls{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;}
+.ctrl-btn{
+  display:flex;align-items:center;justify-content:center;
+  padding:9px 16px;border:1px solid var(--dim);background:transparent;
+  color:var(--dim);font-family:inherit;font-size:.65rem;letter-spacing:3px;
+  text-transform:uppercase;cursor:pointer;border-radius:4px;transition:all .15s;gap:6px;
+}
+.ctrl-btn:disabled{opacity:.25;cursor:not-allowed;}
+.ctrl-btn:not(:disabled):hover{border-color:var(--accent);color:var(--accent);box-shadow:0 0 10px rgba(0,255,204,.1);}
+.ctrl-btn.danger:not(:disabled):hover{border-color:var(--err);color:var(--err);}
+.ctrl-btn svg{width:14px;height:14px;}
+.vol-wrap{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:.7rem;}
+input[type=range]{-webkit-appearance:none;appearance:none;width:80px;height:3px;background:#1a1a3a;border-radius:99px;cursor:pointer;}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--accent);cursor:pointer;}
+
+/* COMPILER */
+.compiler-shell{
+  width:100%;max-width:720px;
+  background:#0d0d1a;border:2px solid var(--accent2);border-radius:12px;overflow:hidden;
+  display:flex;flex-direction:column;
+  box-shadow:0 0 40px rgba(58,58,255,.2),inset 0 0 60px rgba(0,0,0,.4);
+}
+.compiler-title-bar{
+  background:#1a1a2e;border-bottom:2px solid var(--accent2);
+  padding:10px 16px;display:flex;align-items:center;gap:8px;
+}
+.dot{width:10px;height:10px;border-radius:50%;}
+.dot.r{background:#ff4444;}.dot.y{background:#ffcc00;}.dot.g{background:#00ff88;}
+.compiler-label{font-size:.65rem;letter-spacing:4px;color:#7777ff;text-transform:uppercase;margin-left:8px;}
+.compiler-body{padding:24px;display:flex;flex-direction:column;gap:18px;}
+.compiler-h1{font-size:1.2rem;font-weight:bold;color:var(--accent);letter-spacing:2px;}
+.compiler-sub{font-size:.6rem;color:var(--dim);letter-spacing:4px;text-transform:uppercase;}
+.video-queue{display:flex;flex-direction:column;gap:6px;}
+.queue-header{display:flex;justify-content:space-between;align-items:center;font-size:.6rem;letter-spacing:3px;color:var(--dim);text-transform:uppercase;}
+.queue-list{display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;}
+.queue-list::-webkit-scrollbar{width:3px;}
+.queue-list::-webkit-scrollbar-thumb{background:var(--accent2);}
+.queue-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0a0a18;border:1px solid var(--border);border-radius:5px;}
+.queue-item .qi-name{flex-shrink:0;font-size:.7rem;color:var(--dim);}
+.queue-item .qi-size{font-size:.58rem;color:var(--dim);flex-shrink:0;}
+.queue-item .qi-title-input{
+  flex:1;background:transparent;border:none;border-bottom:1px solid var(--dim);
+  color:var(--accent);font-family:inherit;font-size:.7rem;outline:none;padding:1px 2px;min-width:0;
+}
+.qi-rm{
+  width:22px;height:22px;border:1px solid transparent;background:transparent;
+  color:#444;font-size:.7rem;cursor:pointer;border-radius:3px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;transition:all .15s;
+}
+.queue-item:hover .qi-rm{color:var(--err);border-color:var(--err);}
+.add-video-btn{
+  display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;
+  border:1px dashed var(--dim);background:transparent;color:var(--dim);
+  font-family:inherit;font-size:.65rem;letter-spacing:2px;text-transform:uppercase;
+  border-radius:6px;cursor:pointer;transition:all .2s;width:100%;position:relative;
+}
+.add-video-btn:hover{border-color:var(--accent);color:var(--accent);}
+.add-video-btn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+.no-queue{text-align:center;padding:16px;color:var(--dim);font-size:.65rem;letter-spacing:2px;}
+.setting-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.setting-box{background:#111122;border:1px solid #2a2a55;padding:12px;border-radius:6px;}
+.setting-label{font-size:.55rem;color:var(--dim);letter-spacing:3px;text-transform:uppercase;margin-bottom:6px;display:block;}
+.setting-sel{width:100%;background:#0a0a1a;border:1px solid var(--accent2);color:var(--accent);font-family:inherit;font-size:.7rem;padding:5px 4px;outline:none;border-radius:3px;cursor:pointer;}
+.preset-box{background:#111122;border:1px solid #2a2a55;padding:12px;border-radius:6px;}
+.preset-note{font-size:.6rem;color:#7777aa;margin-top:6px;}
+.size-meter{display:flex;align-items:center;gap:8px;font-size:.65rem;}
+.size-meter-bar{flex:1;height:4px;background:#1a1a3a;border-radius:99px;overflow:hidden;}
+.size-meter-fill{height:100%;border-radius:99px;transition:all .3s;}
+.size-ok{background:var(--accent);}.size-warn{background:var(--warn);}.size-over{background:var(--err);}
+.compile-btn{
+  width:100%;padding:14px;border:2px solid var(--accent);background:transparent;
+  color:var(--accent);font-family:inherit;font-size:.75rem;letter-spacing:4px;text-transform:uppercase;
+  cursor:pointer;border-radius:6px;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px;
+}
+.compile-btn:disabled{border-color:#2a2a55;color:#2a2a55;cursor:not-allowed;}
+.compile-btn:not(:disabled):hover{background:rgba(0,255,204,.08);box-shadow:0 0 20px rgba(0,255,204,.2);}
+.compile-btn.pulsing{animation:compilePulse 1.5s ease-in-out infinite;}
+@keyframes compilePulse{0%,100%{opacity:.7}50%{opacity:1}}
+.compile-status-badge{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  background:#0a0a20;border:1px solid var(--accent2);border-radius:6px;
+  font-size:.65rem;color:#8888ff;letter-spacing:2px;
+}
+.compile-spinner{
+  width:12px;height:12px;border:2px solid #2a2a5a;border-top-color:var(--accent2);
+  border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.prog-bar-wrap{height:4px;background:#1a1a3a;border-radius:99px;overflow:hidden;}
+.prog-bar-fill{height:100%;background:linear-gradient(to right,var(--accent2),var(--accent));transition:width .3s;}
+.log-box{
+  background:#07070f;border:1px solid #1a1a3a;padding:12px;height:140px;
+  overflow-y:auto;border-radius:4px;font-size:.65rem;line-height:1.7;
+}
+.log-box::-webkit-scrollbar{width:3px;}
+.log-box::-webkit-scrollbar-thumb{background:var(--accent2);}
+.log-info{color:#5555aa;}.log-success{color:var(--accent);}.log-warn{color:var(--warn);}.log-error{color:var(--err);}
+@media(max-width:540px){
+  .setting-grid{grid-template-columns:1fr;}
+  .ctrl-btn{padding:8px 10px;font-size:.6rem;}
+  .tab.active{padding:12px 10px 30px;}
+}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <button class="nav-btn active" id="nav-player" onclick="switchTab('player')">Player</button>
+  <button class="nav-btn" id="nav-compiler" onclick="switchTab('compiler')">Compiler</button>
+</nav>
+
+<!-- PLAYER TAB -->
+<div class="tab active" id="tab-player">
+  <div class="player-shell">
+    <div class="system-label">Neo GBA System (v9) — Multi-Video ROM Player</div>
+    <div class="load-area">
+      <label class="load-drop">
+        ＋ LOAD .GBA6M ROM
+        <input type="file" accept=".gba6m,.gba6" onchange="playerLoadRom(this.files[0])">
+      </label>
+      <div class="rom-info" id="rom-info">—</div>
+    </div>
+    <div class="screen-bezel">
+      <div class="screen-wrap">
+        <canvas id="player-canvas" width="240" height="160"></canvas>
+        <div class="lcd-overlay"></div>
+        <div class="lcd-vignette"></div>
+      </div>
+    </div>
+    <div class="progress-area">
+      <div class="progress-track" onclick="seekTo(event)">
+        <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+      </div>
+      <div class="progress-info">
+        <div>
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">NO ROM LOADED</span>
+        </div>
+        <div>
+          TIME <span class="time-val" id="time-text">0:00 / 0:00</span>
+          &nbsp;&nbsp;FRAME <span class="time-val" id="frame-text">0/0</span>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="ctrl-btn" id="btn-play" onclick="togglePlay()" disabled>
+        <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+        PLAY
+      </button>
+      <button class="ctrl-btn danger" id="btn-stop" onclick="handleStop()" disabled>
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+        STOP
+      </button>
+      <button class="ctrl-btn" id="btn-menu" onclick="showMenu()" disabled>☰ MENU</button>
+      <div class="vol-wrap">
+        🔊 <input type="range" min="0" max="1" step="0.05" value="1" oninput="setVolume(this.value)">
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- COMPILER TAB -->
+<div class="tab" id="tab-compiler">
+  <div class="compiler-shell">
+    <div class="compiler-title-bar">
+      <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      <span class="compiler-label">GBA Studio v9.0 — Multi-Video ROM Compiler</span>
+    </div>
+    <div class="compiler-body">
+      <div>
+        <div class="compiler-h1">MULTI-VIDEO COMPILER</div>
+        <div class="compiler-sub">Pack multiple videos → single .gba6m ROM with menu</div>
+      </div>
+      <div class="video-queue">
+        <div class="queue-header">
+          <span>📼 Video Queue</span>
+          <span id="queue-count" style="color:var(--dim)">0 videos</span>
+        </div>
+        <div class="queue-list" id="queue-list">
+          <div class="no-queue" id="no-queue-msg">No videos queued. Add some below.</div>
+        </div>
+        <label class="add-video-btn">
+          ＋ ADD VIDEO FILE
+          <input type="file" accept="video/*" multiple onchange="addVideosToQueue(this.files)">
+        </label>
+      </div>
+      <div class="preset-box">
+        <label class="setting-label">Preset Mode</label>
+        <select class="setting-sel" id="preset-sel" onchange="applyPreset(this.value)">
+          <option value="gba_authentic">GBA Video Authentic (240×160 letterbox, 12fps, 256 colors)</option>
+          <option value="gba_2mb">GBA Homebrew (160×120, 10fps, small files)</option>
+          <option value="hq">High Quality PC (240×160, 24fps, best quality)</option>
+          <option value="custom">Custom (Advanced)</option>
+        </select>
+        <div class="preset-note" id="preset-note">Each video at 240×160 letterbox, 12fps, 256 colors, 16kHz audio.</div>
+      </div>
+      <div class="setting-grid" id="custom-settings" style="opacity:.5;pointer-events:none">
+        <div class="setting-box">
+          <label class="setting-label">Resolution</label>
+          <select class="setting-sel" id="s-res">
+            <option value="120x80">120×80 (Tiny)</option>
+            <option value="160x120">160×120 (4:3)</option>
+            <option value="240x112">240×112 (Widescreen)</option>
+            <option value="240x160">240×160 (GBA Native)</option>
+            <option value="240x160_lb" selected>240×160 (Authentic Letterbox)</option>
+          </select>
+        </div>
+        <div class="setting-box">
+          <label class="setting-label">Frame Rate</label>
+          <select class="setting-sel" id="s-fps">
+            <option value="6">6 fps</option><option value="8">8 fps</option>
+            <option value="10">10 fps</option><option value="12" selected>12 fps</option>
+            <option value="15">15 fps</option><option value="20">20 fps</option>
+            <option value="24">24 fps</option><option value="30">30 fps</option>
+          </select>
+        </div>
+        <div class="setting-box">
+          <label class="setting-label">Colors</label>
+          <select class="setting-sel" id="s-colors">
+            <option value="32">32</option><option value="64">64</option>
+            <option value="128">128</option><option value="256" selected>256</option>
+          </select>
+        </div>
+        <div class="setting-box">
+          <label class="setting-label">Dithering</label>
+          <select class="setting-sel" id="s-dither">
+            <option value="none" selected>None</option>
+            <option value="bayer2">Bayer 2×2</option>
+            <option value="bayer4">Bayer 4×4</option>
+          </select>
+        </div>
+        <div class="setting-box">
+          <label class="setting-label">Quality</label>
+          <select class="setting-sel" id="s-quality">
+            <option value="lossless">Lossless</option><option value="high">High</option>
+            <option value="gba" selected>GBA Video</option><option value="potato">Potato</option>
+          </select>
+        </div>
+        <div class="setting-box">
+          <label class="setting-label">Audio</label>
+          <select class="setting-sel" id="s-audio">
+            <option value="none">No Audio</option><option value="4khz">4 kHz</option>
+            <option value="8khz">8 kHz (GBA)</option><option value="11khz">11 kHz</option>
+            <option value="16khz" selected>16 kHz</option><option value="32khz">32.7 kHz (Max)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <div class="size-meter">
+          <span style="color:var(--dim);font-size:.6rem;letter-spacing:2px">EST. SIZE</span>
+          <div class="size-meter-bar"><div class="size-meter-fill size-ok" id="size-fill" style="width:0%"></div></div>
+          <span id="size-label" style="font-size:.65rem;color:var(--dim)">0 / 32 MB</span>
+        </div>
+      </div>
+      <button class="compile-btn" id="compile-btn" onclick="startCompile()" disabled>
+        ▶ COMPILE TO .GBA6M
+      </button>
+      <div id="compile-status-wrap" style="display:none" class="compile-status-badge">
+        <div class="compile-spinner"></div>
+        <span id="compile-status-text">Initializing...</span>
+      </div>
+      <div class="prog-bar-wrap">
+        <div class="prog-bar-fill" id="compile-prog" style="width:0%"></div>
+      </div>
+      <div class="log-box" id="compile-log">
+        <div class="log-info">&gt; GBA Studio v9.0 ready.</div>
+        <div class="log-info">&gt; Add videos and hit compile. MP4 works best.</div>
+        <div class="log-info">&gt; Large videos take a few minutes — keep this tab active.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── TAB SWITCH ───────────────────────────────────────────────────────────────
+function switchTab(n){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+n).classList.add('active');
+  document.getElementById('nav-'+n).classList.add('active');
+}
+
+// ─── PLAYER STATE ─────────────────────────────────────────────────────────────
+let loadedRom=null,activeVideoIdx=-1,isMenuMode=false,menuCursor=0;
+let isPlaying=false,lastFrame=0,animHandle=0,vramBuf=null;
+let audioCtx=null,audioBuffer=null,sourceNode=null,gainNode=null;
+let audioPauseOffset=0,audioStartTime=0,currentVolume=1.0;
+const canvas=document.getElementById('player-canvas');
+
+async function playerLoadRom(file){
+  if(!file)return;
+  handleStop();
+  try{
+    const buf=await file.arrayBuffer();
+    const data=new Uint8Array(buf);
+    loadedRom=parseMultiROM(data);
+    document.getElementById('rom-info').textContent=
+      `${loadedRom.videos.length} video${loadedRom.videos.length!==1?'s':''} · ${(buf.byteLength/1024/1024).toFixed(2)} MB`;
+    document.getElementById('rom-info').classList.add('show');
+    document.getElementById('btn-stop').disabled=false;
+    document.getElementById('btn-play').disabled=false;
+    document.getElementById('btn-menu').disabled=loadedRom.videos.length<2;
+    if(loadedRom.videos.length===1)launchVideo(0);else showMenu();
+  }catch(e){alert('Failed to load ROM: '+e.message);}
+}
+function parseMultiROM(data){
+  const sig=String.fromCharCode(data[0],data[1],data[2],data[3],data[4]);
+  if(sig==='GBA6M'){
+    const numVideos=data[5];let off=6;const toc=[];
+    for(let i=0;i<numVideos;i++){
+      const titleLen=data[off++];let title='';
+      for(let j=0;j<titleLen;j++)title+=String.fromCharCode(data[off++]);
+      const dv=new DataView(data.buffer);
+      const byteOffset=dv.getUint32(off,true);off+=4;
+      const byteLength=dv.getUint32(off,true);off+=4;
+      toc.push({title,byteOffset,byteLength});
+    }
+    return{videos:toc.map(e=>({title:e.title,rom:parseSingleROM(data.slice(e.byteOffset,e.byteOffset+e.byteLength))}))};
+  }else if(data[0]===0x47&&data[1]===0x42&&data[2]===0x41&&data[3]===0x36){
+    return{videos:[{title:'Video 1',rom:parseSingleROM(data)}]};
+  }
+  throw new Error('Unknown ROM format. Expecting .gba6m or .gba6');
+}
+function parseSingleROM(data){
+  const dv=new DataView(data.buffer,data.byteOffset);
+  if(data.length<16)throw new Error('Video data too small');
+  if(data[0]!==0x47||data[1]!==0x42||data[2]!==0x41||data[3]!==0x36)throw new Error('Bad video signature');
+  const fps=dv.getUint16(4,true),w=dv.getUint16(6,true),h=dv.getUint16(8,true);
+  const audioHz=dv.getUint16(10,true),uncompressedSize=dv.getUint32(12,true);
+  return{fps,w,h,audioHz,uncompressedSize,deflatedData:data.slice(16),_decoded:null};
+}
+async function decodeROM(rom){
+  if(rom._decoded)return rom._decoded;
+  const resp=new Response(new Blob([rom.deflatedData]).stream().pipeThrough(new DecompressionStream('deflate-raw')));
+  const unc=new Uint8Array(await resp.arrayBuffer());
+  const udv=new DataView(unc.buffer);let off=0;
+  const audioLen=udv.getUint32(off,true);off+=4;
+  const audioBytes=unc.slice(off,off+audioLen);off+=audioLen;
+  const numColors=udv.getUint16(off,true);off+=2;
+  const palette=new Uint32Array(numColors);
+  for(let i=0;i<numColors;i++){const r=unc[off++],g=unc[off++],b=unc[off++];palette[i]=(0xff<<24)|(b<<16)|(g<<8)|r;}
+  const numDict=udv.getUint16(off,true);off+=2;
+  const tileDict=[];for(let i=0;i<numDict;i++){tileDict.push(unc.slice(off,off+64));off+=64;}
+  const numFrames=udv.getUint32(off,true);off+=4;
+  const frames=[];const TOTAL_TILES=(rom.w/8)*(rom.h/8);const maskSize=Math.ceil(TOTAL_TILES/8);
+  for(let i=0;i<numFrames;i++){
+    if(off+4>unc.length)break;
+    const fLen=udv.getUint32(off,true);off+=4;
+    if(off+fLen>unc.length)break;
+    if(fLen===0)frames.push({mask:new Uint8Array(maskSize),payloadOff:off});
+    else frames.push({mask:unc.slice(off,off+maskSize),payloadOff:off+maskSize});
+    off+=fLen;
+  }
+  rom._decoded={fps:rom.fps,w:rom.w,h:rom.h,audioHz:rom.audioHz,audioBytes,palette,tileDict,frames,unc};
+  return rom._decoded;
+}
+
+// MENU
+function showMenu(){
+  handleStop(true);isMenuMode=true;activeVideoIdx=-1;
+  canvas.width=240;canvas.height=160;menuCursor=0;drawMenu();
+  setStatusText('MENU · ▲▼ SELECT · ENTER PLAY');
+  document.getElementById('btn-play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> SELECT';
+  document.getElementById('progress-fill').style.width='0%';
+  document.getElementById('time-text').textContent='—';
+  document.getElementById('frame-text').textContent='—';
+}
+function drawMenu(){
+  if(!loadedRom||!isMenuMode)return;
+  const ctx=canvas.getContext('2d');const W=240,H=160;
+  ctx.fillStyle='#050510';ctx.fillRect(0,0,W,H);
+  const grad=ctx.createLinearGradient(0,0,0,28);
+  grad.addColorStop(0,'#1a1a50');grad.addColorStop(1,'#0a0a28');
+  ctx.fillStyle=grad;ctx.fillRect(0,0,W,28);
+  ctx.fillStyle='#00ffcc';ctx.font='bold 9px monospace';ctx.textAlign='center';
+  ctx.fillText('NEO GBA VIDEO',W/2,10);
+  ctx.fillStyle='#5555aa';ctx.font='7px monospace';ctx.fillText('SELECT A TITLE',W/2,20);
+  ctx.fillStyle='#2a2a6a';ctx.fillRect(0,28,W,1);ctx.fillStyle='#00ffcc33';ctx.fillRect(0,29,W,1);
+  const videos=loadedRom.videos;const itemH=22,listTop=36;
+  const maxVisible=Math.floor((H-listTop-20)/itemH);
+  const startIdx=Math.max(0,Math.min(menuCursor-Math.floor(maxVisible/2),videos.length-maxVisible));
+  for(let i=0;i<maxVisible;i++){
+    const vi=startIdx+i;if(vi>=videos.length)break;
+    const y=listTop+i*itemH;const isSel=vi===menuCursor;
+    if(isSel){
+      const sg=ctx.createLinearGradient(0,y,W,y);
+      sg.addColorStop(0,'#1a3a5a');sg.addColorStop(.5,'#0a2a4a');sg.addColorStop(1,'#1a3a5a');
+      ctx.fillStyle=sg;ctx.fillRect(4,y,W-8,itemH-2);
+      ctx.strokeStyle='#00ffcc';ctx.lineWidth=1;ctx.strokeRect(4.5,y+.5,W-9,itemH-3);
+      ctx.fillStyle='#00ffcc';ctx.font='bold 9px monospace';ctx.textAlign='left';ctx.fillText('▶',8,y+14);
+    }
+    ctx.fillStyle=isSel?'#00ffcc':'#3a3a8a';ctx.font=isSel?'bold 8px monospace':'8px monospace';ctx.textAlign='left';ctx.fillText(String(vi+1).padStart(2,'0'),22,y+14);
+    ctx.fillStyle=isSel?'#ffffff':'#8888bb';ctx.font=isSel?'bold 8px monospace':'8px monospace';ctx.textAlign='left';ctx.fillText(videos[vi].title,38,y+14);
+    const rom=videos[vi].rom;
+    if(rom._decoded||rom.fps){ctx.fillStyle=isSel?'#5599cc':'#2a2a5a';ctx.font='7px monospace';ctx.textAlign='right';ctx.fillText(`${rom.fps}fps`,W-8,y+10);}
+  }
+  if(videos.length>maxVisible){
+    const scrollH=H-listTop-20,thumbH=Math.max(10,scrollH*maxVisible/videos.length);
+    const thumbY=listTop+(scrollH-thumbH)*(startIdx/(videos.length-maxVisible));
+    ctx.fillStyle='#1a1a3a';ctx.fillRect(W-5,listTop,3,scrollH);
+    ctx.fillStyle='#3a3acc';ctx.fillRect(W-5,thumbY,3,thumbH);
+  }
+  ctx.fillStyle='#0a0a28';ctx.fillRect(0,H-18,W,18);
+  ctx.fillStyle='#2a2a6a';ctx.fillRect(0,H-19,W,1);
+  ctx.fillStyle='#5555aa';ctx.font='6px monospace';ctx.textAlign='center';
+  ctx.fillText('▲▼ NAVIGATE   ↵ PLAY   '+videos.length+' TITLES',W/2,H-6);
+}
+function menuMove(d){if(!isMenuMode||!loadedRom)return;menuCursor=Math.max(0,Math.min(loadedRom.videos.length-1,menuCursor+d));drawMenu();}
+function menuSelect(){if(!isMenuMode||!loadedRom)return;launchVideo(menuCursor);}
+document.addEventListener('keydown',e=>{
+  if(isMenuMode){if(e.key==='ArrowUp'||e.key==='w')menuMove(-1);else if(e.key==='ArrowDown'||e.key==='s')menuMove(1);else if(e.key==='Enter'||e.key===' ')menuSelect();}
+  else{if(e.key===' '){e.preventDefault();togglePlay();}else if(e.key==='Escape')showMenu();}
+});
+
+// PLAYBACK
+async function launchVideo(idx){
+  handleStop(true);isMenuMode=false;activeVideoIdx=idx;
+  setStatusText('LOADING...');
+  try{
+    const decoded=await decodeROM(loadedRom.videos[idx].rom);
+    canvas.width=decoded.w;canvas.height=decoded.h;
+    vramBuf=new Uint8Array(decoded.w*decoded.h);
+    initAudio(decoded);applyFrame(decoded,vramBuf,0);lastFrame=0;
+    renderVram(decoded,vramBuf,canvas);updateDisplays(0,decoded.frames.length-1,decoded.fps);
+    setStatusText('PAUSED');
+    document.getElementById('btn-play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> PLAY';
+  }catch(e){setStatusText('ERROR: '+e.message);}
+}
+function applyFrame(rom,vram,fi){
+  const f=rom.frames[fi];if(!f)return;
+  const mask=f.mask;let pi=f.payloadOff;
+  const TX=rom.w/8,TT=TX*(rom.h/8);
+  for(let ti=0;ti<TT;ti++){
+    if(!(mask[ti>>3]&(1<<(ti&7))))continue;
+    const tx=(ti%TX)*8,ty=Math.floor(ti/TX)*8;
+    const type=rom.unc[pi++];
+    if(type&0x80){const idx=((type&0x7f)<<8)|rom.unc[pi++];const d=rom.tileDict[idx];for(let r=0;r<8;r++)for(let c=0;c<8;c++)vram[(ty+r)*rom.w+(tx+c)]=d[r*8+c];}
+    else{for(let r=0;r<8;r++)for(let c=0;c<8;c++)vram[(ty+r)*rom.w+(tx+c)]=rom.unc[pi++];}
+  }
+}
+function renderVram(rom,vram,cvs){
+  const ctx=cvs.getContext('2d',{alpha:false});if(!ctx)return;
+  if(!cvs._imgData||cvs._imgData.width!==rom.w||cvs._imgData.height!==rom.h)cvs._imgData=ctx.createImageData(rom.w,rom.h);
+  const buf32=new Uint32Array(cvs._imgData.data.buffer);
+  for(let i=0;i<vram.length;i++)buf32[i]=rom.palette[vram[i]];
+  ctx.putImageData(cvs._imgData,0,0);
+}
+function initAudio(rom){
+  if(audioCtx){try{audioCtx.close();}catch(e){}}
+  audioCtx=null;audioBuffer=null;sourceNode=null;gainNode=null;audioPauseOffset=0;audioStartTime=0;
+  if(!rom.audioBytes||!rom.audioBytes.length||!rom.audioHz)return;
+  audioCtx=new AudioContext({sampleRate:rom.audioHz});
+  gainNode=audioCtx.createGain();gainNode.gain.value=currentVolume;gainNode.connect(audioCtx.destination);
+  const abuf=audioCtx.createBuffer(1,rom.audioBytes.length,rom.audioHz);
+  const ch=abuf.getChannelData(0);for(let i=0;i<rom.audioBytes.length;i++)ch[i]=(rom.audioBytes[i]/127.5)-1.0;
+  audioBuffer=abuf;
+}
+function playAudio(offset){
+  if(!audioCtx||!audioBuffer||!gainNode)return;
+  if(sourceNode){try{sourceNode.stop();}catch(e){}}
+  sourceNode=audioCtx.createBufferSource();sourceNode.buffer=audioBuffer;sourceNode.connect(gainNode);
+  sourceNode.start(0,Math.max(0,offset));audioStartTime=audioCtx.currentTime;
+}
+function stopAudio(){
+  if(sourceNode){try{sourceNode.stop();}catch(e){}sourceNode=null;}
+  if(audioCtx&&audioStartTime>0)audioPauseOffset+=audioCtx.currentTime-audioStartTime;
+  audioStartTime=0;
+}
+function setVolume(v){currentVolume=parseFloat(v);if(gainNode)gainNode.gain.value=currentVolume;}
+function togglePlay(){if(isMenuMode){menuSelect();return;}if(activeVideoIdx<0)return;isPlaying?pausePlayback():startPlayback();}
+function startPlayback(){
+  isPlaying=true;
+  document.getElementById('btn-play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> PAUSE';
+  document.getElementById('status-dot').className='status-dot playing';setStatusText('PLAYING');
+  if(audioCtx?.state==='suspended')audioCtx.resume();playAudio(audioPauseOffset);
+  animHandle=requestAnimationFrame(renderLoop);
+}
+function pausePlayback(){
+  isPlaying=false;cancelAnimationFrame(animHandle);stopAudio();
+  document.getElementById('btn-play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> PLAY';
+  document.getElementById('status-dot').className='status-dot';setStatusText('PAUSED');
+}
+function handleStop(silent){
+  isPlaying=false;cancelAnimationFrame(animHandle);
+  if(sourceNode){try{sourceNode.stop();}catch(e){}sourceNode=null;}
+  audioPauseOffset=0;audioStartTime=0;
+  document.getElementById('btn-play').innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> PLAY';
+  document.getElementById('status-dot').className='status-dot';
+  if(!silent)setStatusText(loadedRom?'PAUSED':'NO ROM LOADED');
+}
+function renderLoop(){
+  if(!isPlaying||activeVideoIdx<0||isMenuMode)return;
+  if(audioCtx?.state==='suspended')audioCtx.resume();
+  const rom=loadedRom.videos[activeVideoIdx].rom._decoded;if(!rom)return;
+  const elapsed=audioCtx?audioPauseOffset+(audioCtx.currentTime-audioStartTime):audioPauseOffset;
+  const targetFrame=Math.min(Math.floor(elapsed*rom.fps),rom.frames.length-1);
+  if(targetFrame>lastFrame){
+    for(let i=lastFrame+1;i<=targetFrame;i++)applyFrame(rom,vramBuf,i);
+    lastFrame=targetFrame;renderVram(rom,vramBuf,canvas);updateDisplays(targetFrame,rom.frames.length-1,rom.fps);
+  }
+  if(targetFrame>=rom.frames.length-1){
+    pausePlayback();setStatusText('FINISHED');
+    if(loadedRom.videos.length>1)setTimeout(()=>{if(!isPlaying)showMenu();},1500);
+    return;
+  }
+  animHandle=requestAnimationFrame(renderLoop);
+}
+function updateDisplays(cur,total,fps){
+  const fmt=s=>`${Math.floor(s/60)}:${Math.floor(s%60).toString().padStart(2,'0')}`;
+  const dTot=(total+1)/fps,dCur=cur/fps;
+  document.getElementById('time-text').textContent=`${fmt(dCur)} / ${fmt(dTot)}`;
+  document.getElementById('frame-text').textContent=`${cur}/${total}`;
+  document.getElementById('progress-fill').style.width=(dTot>0?(dCur/dTot)*100:0)+'%';
+}
+function setStatusText(t){document.getElementById('status-text').textContent=t;}
+function seekTo(e){
+  if(activeVideoIdx<0||isMenuMode)return;
+  const rom=loadedRom.videos[activeVideoIdx].rom._decoded;if(!rom)return;
+  const track=document.getElementById('progress-fill').parentElement;
+  const bounds=track.getBoundingClientRect();
+  const pct=Math.max(0,Math.min(1,(e.clientX-bounds.left)/bounds.width));
+  const targetTime=(rom.frames.length/rom.fps)*pct;
+  audioPauseOffset=targetTime;audioStartTime=audioCtx?audioCtx.currentTime:0;
+  const targetF=Math.min(Math.floor(targetTime*rom.fps),rom.frames.length-1);
+  vramBuf.fill(0);lastFrame=-1;for(let i=0;i<=targetF;i++)applyFrame(rom,vramBuf,i);
+  lastFrame=targetF;renderVram(rom,vramBuf,canvas);updateDisplays(targetF,rom.frames.length-1,rom.fps);
+  if(isPlaying)playAudio(targetTime);
+}
+
+// ─── COMPILER ─────────────────────────────────────────────────────────────────
+const videoQueue=[];
+async function addVideosToQueue(files){
+  for(const file of files){
+    const dur=await getVideoDuration(file);
+    const title=file.name.replace(/\.\w+$/,'').replace(/[-_]/g,' ').replace(/\b\w/g,c=>c.toUpperCase()).substring(0,30);
+    videoQueue.push({file,title,duration:dur});
+  }
+  renderQueue();document.getElementById('compile-btn').disabled=videoQueue.length===0;updateSizeEstimate();
+}
+async function getVideoDuration(file){
+  return new Promise(resolve=>{
+    const v=document.createElement('video');v.preload='metadata';v.muted=true;
+    const url=URL.createObjectURL(file);v.src=url;
+    const cleanup=()=>URL.revokeObjectURL(url);
+    const tryGet=()=>{if(v.duration&&!isNaN(v.duration)&&v.duration!==Infinity){cleanup();resolve(v.duration);return true;}return false;};
+    v.onloadedmetadata=()=>{if(!tryGet())v.currentTime=1e10;};
+    v.ontimeupdate=()=>{if(tryGet())v.src='';};
+    v.onerror=()=>{cleanup();resolve(0);};
+    setTimeout(()=>{if(v.duration&&!isNaN(v.duration)&&v.duration!==Infinity)resolve(v.duration);else{cleanup();resolve(0);}},6000);
+  });
+}
+function renderQueue(){
+  const list=document.getElementById('queue-list');const noMsg=document.getElementById('no-queue-msg');
+  document.getElementById('queue-count').textContent=videoQueue.length+' video'+(videoQueue.length!==1?'s':'');
+  if(videoQueue.length===0){list.innerHTML='';list.appendChild(noMsg);noMsg.style.display='';return;}
+  noMsg.style.display='none';list.innerHTML='';
+  videoQueue.forEach((q,i)=>{
+    const el=document.createElement('div');el.className='queue-item';
+    const mins=Math.floor(q.duration/60),secs=Math.floor(q.duration%60);
+    el.innerHTML=`
+      <span class="qi-name">#${i+1}</span>
+      <input class="qi-title-input" value="${q.title.replace(/"/g,'&quot;')}" placeholder="Menu title" maxlength="30" oninput="videoQueue[${i}].title=this.value">
+      <span class="qi-size">${mins}:${secs.toString().padStart(2,'0')} · ${(q.file.size/1048576).toFixed(1)}MB</span>
+      <button class="qi-rm" onclick="removeFromQueue(${i})">✕</button>`;
+    list.appendChild(el);
+  });
+}
+function removeFromQueue(idx){
+  videoQueue.splice(idx,1);renderQueue();
+  document.getElementById('compile-btn').disabled=videoQueue.length===0;updateSizeEstimate();
+}
+const presetNotes={
+  gba_authentic:'240×160 letterbox, 12fps, 256 colors, 16kHz audio.',
+  gba_2mb:'160×120, 10fps, 64 colors, 4kHz — extreme compression.',
+  hq:'240×160, 24fps, 256 colors, 32kHz — best quality, large files.',
+  custom:'Set all encoding parameters manually.'
+};
+function applyPreset(name){
+  document.getElementById('preset-note').textContent=presetNotes[name]||'';
+  const cust=document.getElementById('custom-settings');
+  cust.style.opacity=name==='custom'?'1':'.5';cust.style.pointerEvents=name==='custom'?'':'none';
+  const presets={
+    gba_authentic:{fps:12,colors:256,resolution:'240x160_lb',dither:'none',quality:'gba',audioMode:'16khz'},
+    gba_2mb:{fps:10,colors:64,resolution:'160x120',dither:'none',quality:'potato',audioMode:'4khz'},
+    hq:{fps:24,colors:256,resolution:'240x160',dither:'none',quality:'lossless',audioMode:'32khz'},
+  };
+  if(presets[name]){const s=presets[name];document.getElementById('s-res').value=s.resolution;document.getElementById('s-fps').value=s.fps;document.getElementById('s-colors').value=s.colors;document.getElementById('s-dither').value=s.dither;document.getElementById('s-quality').value=s.quality;document.getElementById('s-audio').value=s.audioMode;}
+  updateSizeEstimate();
+}
+function getSettings(){return{fps:parseInt(document.getElementById('s-fps').value),colors:parseInt(document.getElementById('s-colors').value),resolution:document.getElementById('s-res').value,dither:document.getElementById('s-dither').value,quality:document.getElementById('s-quality').value,audioMode:document.getElementById('s-audio').value};}
+function updateSizeEstimate(){
+  const s=getSettings();const resStr=s.resolution.replace('_lb','');const[w,h]=resStr.split('x').map(Number);
+  const hzMap={'none':0,'4khz':4000,'8khz':8000,'11khz':11025,'16khz':16000,'32khz':32768};
+  const hz=hzMap[s.audioMode]||0;let totalMB=0;
+  videoQueue.forEach(q=>{const dur=q.duration||60;const audio=hz*dur/1024/1024;const frames=(w/8)*(h/8)*40*s.fps*dur/1024/1024;totalMB+=(audio+frames)/3;});
+  const pct=Math.min(100,(totalMB/32)*100);const fill=document.getElementById('size-fill');
+  fill.style.width=pct+'%';fill.className='size-meter-fill '+(pct>90?'size-over':pct>70?'size-warn':'size-ok');
+  document.getElementById('size-label').textContent=`~${totalMB.toFixed(1)} / 32 MB`;
+}
+function addLog(text,type='info'){
+  const box=document.getElementById('compile-log');const line=document.createElement('div');
+  line.className='log-'+type;line.textContent='> '+text;box.appendChild(line);box.scrollTop=box.scrollHeight;
+}
+function setCompileStatus(text){document.getElementById('compile-status-text').textContent=text;}
+async function startCompile(){
+  if(videoQueue.length===0)return;
+  const btn=document.getElementById('compile-btn');btn.disabled=true;btn.classList.add('pulsing');
+  document.getElementById('compile-status-wrap').style.display='flex';
+  document.getElementById('compile-log').innerHTML='';document.getElementById('compile-prog').style.width='0%';
+  addLog(`Compiling ${videoQueue.length} video(s)...`,'info');
+  const settings=getSettings();const compiler=new GBACompiler();compiler.onLog=addLog;
+  const videoBlobs=[];
+  for(let i=0;i<videoQueue.length;i++){
+    const q=videoQueue[i];addLog(`[${i+1}/${videoQueue.length}] Encoding: ${q.title}`,'info');
+    setCompileStatus(`Video ${i+1}/${videoQueue.length}: ${q.title}`);
+    compiler.onProgress=p=>{const overall=((i/videoQueue.length)+(p/100/videoQueue.length))*100;document.getElementById('compile-prog').style.width=overall+'%';};
+    try{
+      const rom=await compiler.compile(q.file,settings);
+      videoBlobs.push({title:q.title,data:rom});
+      addLog(`  ✓ ${q.title} → ${(rom.length/1024/1024).toFixed(2)} MB`,'success');
+    }catch(e){
+      addLog(`  ✗ Failed: ${e.message}`,'error');
+      btn.disabled=false;btn.classList.remove('pulsing');document.getElementById('compile-status-wrap').style.display='none';return;
+    }
+  }
+  setCompileStatus('Assembling multi-ROM...');addLog('Assembling multi-video ROM...','info');
+  const magic=[0x47,0x42,0x41,0x36,0x4D];let tocSize=1;
+  const enc=new TextEncoder();
+  const titles=videoBlobs.map(v=>{const t=enc.encode(v.title.substring(0,255));tocSize+=1+t.length+4+4;return t;});
+  const headerSize=magic.length+tocSize;let totalSize=headerSize;const offsets=[];
+  videoBlobs.forEach(v=>{offsets.push(totalSize);totalSize+=v.data.length;});
+  const out=new Uint8Array(totalSize);const dv=new DataView(out.buffer);
+  out.set(magic,0);out[5]=videoBlobs.length;let off=6;
+  videoBlobs.forEach((v,i)=>{const t=titles[i];out[off++]=t.length;out.set(t,off);off+=t.length;dv.setUint32(off,offsets[i],true);off+=4;dv.setUint32(off,v.data.length,true);off+=4;});
+  videoBlobs.forEach((v,i)=>{out.set(v.data,offsets[i]);});
+  const totalMB=totalSize/1024/1024;
+  addLog(`ROM assembled: ${totalMB.toFixed(2)} MB total`,'success');
+  if(totalMB>32)addLog(`⚠ WARNING: Exceeds 32MB GBA cart limit!`,'warn');
+  document.getElementById('compile-prog').style.width='100%';
+  const fname=`multi_video_${videoBlobs.length}titles.gba6m`;
+  const blob=new Blob([out],{type:'application/octet-stream'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  addLog(`✓ Saved as ${fname}`,'success');
+  btn.disabled=false;btn.classList.remove('pulsing');document.getElementById('compile-status-wrap').style.display='none';
+}
+
+// ─── GBA COMPILER ENGINE ──────────────────────────────────────────────────────
+class GBACompiler{
+  constructor(){this.onProgress=null;this.onLog=null;}
+  log(msg,type='info'){if(this.onLog)this.onLog(msg,type);}
+  setProgress(p){if(this.onProgress)this.onProgress(p);}
+
+  // THE KEY FIX: wait for the video element to actually decode and display the new frame.
+  // "seeked" fires when the seek operation is done, but the frame data may not be
+  // accessible from drawImage yet. requestVideoFrameCallback guarantees the frame is ready.
+  async seekAndWait(video, time){
+    const safeDur=video.duration&&isFinite(video.duration)?video.duration:0;
+    const t=Math.min(Math.max(0,time),safeDur>0.01?safeDur-0.01:0);
+    if('requestVideoFrameCallback' in video){
+      return new Promise(resolve=>{
+        let done=false;
+        const cb=()=>{if(!done){done=true;resolve();}};
+        video.requestVideoFrameCallback(cb);
+        video.currentTime=t;
+        // Safety timeout in case rVFC never fires
+        setTimeout(()=>{if(!done){done=true;resolve();}},600);
+      });
+    }else{
+      // Fallback: seek + wait for seeked + extra decode delay
+      return new Promise(resolve=>{
+        let done=false;
+        const onSeeked=()=>{
+          video.removeEventListener('seeked',onSeeked);
+          if(!done){done=true;setTimeout(resolve,40);}
+        };
+        video.addEventListener('seeked',onSeeked);
+        video.currentTime=t;
+        setTimeout(()=>{if(!done){done=true;resolve();}},900);
+      });
+    }
+  }
+
+  async getDuration(video){
+    return new Promise(resolve=>{
+      const tryGet=()=>{if(video.duration&&!isNaN(video.duration)&&video.duration!==Infinity){resolve(video.duration);return true;}return false;};
+      if(tryGet())return;
+      video.onloadedmetadata=()=>{if(!tryGet())video.currentTime=1e10;};
+      video.ontimeupdate=()=>{if(tryGet())video.ontimeupdate=null;};
+      video.ondurationchange=()=>tryGet();
+      setTimeout(()=>{if(!tryGet())resolve(0);},8000);
+    });
+  }
+
+  async compile(file,settings){
+    this.log('Starting encode...','info');
+    const isLB=settings.resolution.endsWith('_lb');
+    const resStr=settings.resolution.replace('_lb','');
+    const[wStr,hStr]=resStr.split('x');const w=parseInt(wStr),h=parseInt(hStr);
+    const FPS=settings.fps,NC=settings.colors;
+    const TX=w/8,TT=TX*(h/8);
+
+    // AUDIO
+    let wavBytes=new Uint8Array(0),outHz=0;
+    const hzMap={'32khz':32768,'16khz':16000,'11khz':11025,'8khz':8000,'4khz':4000,'2khz':2000,'none':0};
+    outHz=hzMap[settings.audioMode]||0;
+    if(settings.audioMode!=='none'&&outHz>0){
+      try{
+        const ac=new AudioContext({sampleRate:Math.max(8000,outHz)});
+        const ab=await ac.decodeAudioData(await file.arrayBuffer());
+        const c0=ab.getChannelData(0);const c1=ab.numberOfChannels>1?ab.getChannelData(1):c0;
+        const ratio=ab.sampleRate/outHz;const len=Math.floor(c0.length/ratio);wavBytes=new Uint8Array(len);
+        for(let i=0;i<len;i++){const s=Math.floor(i*ratio);wavBytes[i]=Math.max(0,Math.min(255,Math.round(((c0[s]+c1[s])/2+1)*127.5)));}
+        this.log(`Audio: ${outHz}Hz, ${(wavBytes.length/1024).toFixed(1)}KB`,'success');
+      }catch(e){this.log('Audio decode failed: '+e.message,'warn');outHz=0;}
+    }else{outHz=0;}
+
+    // VIDEO SETUP
+    this.log('Loading video...','info');
+    const videoUrl=URL.createObjectURL(file);
+    const video=document.createElement('video');
+    video.playsInline=true;video.muted=true;video.preload='auto';
+    video.src=videoUrl;
+
+    // Wait for metadata
+    await new Promise(r=>{if(video.readyState>=1){r();return;}video.onloadedmetadata=r;video.onerror=r;setTimeout(r,8000);});
+    const duration=await this.getDuration(video);
+    if(!duration||duration<=0)throw new Error('Could not read duration. Use an MP4 file.');
+
+    // Re-load for clean seeking
+    video.src=videoUrl;
+    await new Promise(r=>{video.onloadedmetadata=r;video.onerror=r;setTimeout(r,8000);});
+
+    const totalFrames=Math.ceil(duration*FPS);
+    this.log(`${duration.toFixed(1)}s → ${totalFrames} frames @ ${FPS}fps`,'success');
+
+    const offscreen=new OffscreenCanvas(w,h);
+    const ctx2d=offscreen.getContext('2d',{willReadFrequently:true});
+
+    // PALETTE — sample up to 40 frames spread across video
+    const numSamples=Math.min(totalFrames,40);
+    this.log(`Building palette (${NC} colors, ${numSamples} sample frames)...`,'info');
+    const pSamples=new Uint8Array(numSamples*w*h*4);
+    let sOff=0;
+    for(let fi=0;fi<numSamples;fi++){
+      await this.seekAndWait(video,(fi/numSamples)*duration);
+      this.drawLB(ctx2d,video,w,h,isLB);
+      const px=ctx2d.getImageData(0,0,w,h).data;
+      pSamples.set(px,sOff);sOff+=px.length;
+      if(fi%5===0){this.setProgress(Math.round((fi/numSamples)*15));await new Promise(r=>setTimeout(r,0));}
+    }
+    const palette=this.buildPalette(pSamples.slice(0,sOff),NC);
+    const palBytes=new Uint8Array(NC*3);
+    for(let i=0;i<NC;i++){palBytes[i*3]=(palette[i]>>16)&0xFF;palBytes[i*3+1]=(palette[i]>>8)&0xFF;palBytes[i*3+2]=palette[i]&0xFF;}
+    this.log('Palette built.','success');
+
+    // Re-load for frame encoding pass
+    video.src=videoUrl;
+    await new Promise(r=>{video.onloadedmetadata=r;video.onerror=r;setTimeout(r,8000);});
+
+    const colorCache=new Uint8Array(16777216).fill(255);
+    this.log('Encoding frames...','info');
+    const frameChunks=[];const tDA=[],tDM=new Map();let MAX_DICT=32767;
+    const prevRGB=new Uint8Array(w*h*3);
+    const q=settings.quality;let DT=0,QT=0;
+    if(q==='lossless'){DT=0;QT=0;}else if(q==='high'){DT=120;QT=250;}
+    else if(q==='gba'){DT=250;QT=500;}else{DT=500;QT=1000;MAX_DICT=16384;}
+
+    let lastYield=performance.now();
+    for(let fi=0;fi<totalFrames;fi++){
+      // FIXED: use seekAndWait instead of just setting currentTime + waiting for seeked
+      await this.seekAndWait(video,fi/FPS);
+
+      this.drawLB(ctx2d,video,w,h,isLB);
+      const imgd=ctx2d.getImageData(0,0,w,h).data;
+      const imgRGB=new Uint8Array(w*h*3);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const i=y*w+x,po=i*4;
+        let r=imgd[po],g=imgd[po+1],b=imgd[po+2];
+        if(settings.dither!=='none'){const th=this.getDT(x,y,settings.dither);const sp=255/Math.cbrt(NC);r=Math.min(255,Math.max(0,r+th*sp));g=Math.min(255,Math.max(0,g+th*sp));b=Math.min(255,Math.max(0,b+th*sp));}
+        r=(r>>3)<<3;g=(g>>3)<<3;b=(b>>3)<<3;
+        imgRGB[i*3]=r;imgRGB[i*3+1]=g;imgRGB[i*3+2]=b;
+      }
+      const dm=new Uint8Array(Math.ceil(TT/8));const tp=[];
+      for(let ti=0;ti<TT;ti++){
+        const tx=(ti%TX)*8,ty=Math.floor(ti/TX)*8;
+        let sad=0;
+        for(let r=0;r<8;r++)for(let c=0;c<8;c++){const i=(ty+r)*w+(tx+c);sad+=Math.abs(imgRGB[i*3]-prevRGB[i*3])+Math.abs(imgRGB[i*3+1]-prevRGB[i*3+1])+Math.abs(imgRGB[i*3+2]-prevRGB[i*3+2]);}
+        if(fi!==0&&sad<=DT)continue;
+        dm[ti>>3]|=1<<(ti&7);
+        const bi=new Uint8Array(64),qRGB=new Uint8Array(192);
+        let sR=0,sG=0,sB=0,k=0,p=0;
+        for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+          const i=(ty+r)*w+(tx+c);const rv=imgRGB[i*3],gv=imgRGB[i*3+1],bv=imgRGB[i*3+2];
+          const ck=(rv<<16)|(gv<<8)|bv;let ci=colorCache[ck];
+          if(ci===255){ci=this.nearestPal(rv,gv,bv,palette);colorCache[ck]=ci;}
+          bi[k++]=ci;const pc=palette[ci];
+          qRGB[p++]=(pc>>16)&0xFF;qRGB[p++]=(pc>>8)&0xFF;qRGB[p++]=pc&0xFF;
+          sR+=(pc>>16)&0xFF;sG+=(pc>>8)&0xFF;sB+=pc&0xFF;
+        }
+        let di=-1;const hv=this.hashTile(bi);
+        if(QT===0){if(tDM.has(hv)){const ci=tDM.get(hv);const cp=tDA[ci].pixels;let m=true;for(let j=0;j<64;j++)if(cp[j]!==bi[j]){m=false;break;}if(m)di=ci;}}
+        else{
+          let mSAD=QT;const ms=q==='potato'?1024:q==='gba'?4096:8192;
+          if(tDM.has(hv)){const ci=tDM.get(hv);const cp=tDA[ci].pixels;let m=true;for(let j=0;j<64;j++)if(cp[j]!==bi[j]){m=false;break;}if(m)di=ci;}
+          if(di===-1){const li=Math.max(0,tDA.length-ms);for(let i=tDA.length-1;i>=li;i--){const ca=tDA[i];const lb=Math.abs(sR-ca.sR)+Math.abs(sG-ca.sG)+Math.abs(sB-ca.sB);if(lb>=mSAD)continue;const cr=ca.rgb;let s=0;for(let j=0;j<192;j+=3){s+=Math.abs(qRGB[j]-cr[j])+Math.abs(qRGB[j+1]-cr[j+1])+Math.abs(qRGB[j+2]-cr[j+2]);if(s>=mSAD&&tDA.length<MAX_DICT)break;}if(s<mSAD){mSAD=s;di=i;if(s<64)break;}}}
+        }
+        let sRGB=qRGB;
+        if(di>=0){tp.push(0x80|(di>>8),di&0xFF);sRGB=tDA[di].rgb;}
+        else{tp.push(0x00);for(let k=0;k<64;k++)tp.push(bi[k]);if(tDA.length<MAX_DICT){tDM.set(hv,tDA.length);tDA.push({pixels:bi,rgb:qRGB,sR,sG,sB});}}
+        p=0;for(let r=0;r<8;r++)for(let c=0;c<8;c++){const i=(ty+r)*w+(tx+c);prevRGB[i*3]=sRGB[p++];prevRGB[i*3+1]=sRGB[p++];prevRGB[i*3+2]=sRGB[p++];}
+      }
+      let ff;
+      if(tp.length===0){ff=new Uint8Array(4);new DataView(ff.buffer).setUint32(0,0,true);}
+      else{const fLen=dm.length+tp.length;ff=new Uint8Array(4+fLen);new DataView(ff.buffer).setUint32(0,fLen,true);ff.set(dm,4);ff.set(tp,4+dm.length);}
+      frameChunks.push(ff);
+      if(performance.now()-lastYield>80){
+        const pct=15+Math.round((fi/totalFrames)*75);
+        this.setProgress(pct);
+        if(this.onLog&&fi%20===0)this.onLog(`  Frame ${fi+1}/${totalFrames}...`,'info');
+        await new Promise(r=>setTimeout(r,0));lastYield=performance.now();
+      }
+    }
+    URL.revokeObjectURL(videoUrl);
+    this.setProgress(92);this.log(`Frames done. Dict: ${tDA.length} blocks.`,'info');
+
+    let tfb=0;for(const c of frameChunks)tfb+=c.length;
+    const db=new Uint8Array(tDA.length*64);for(let i=0;i<tDA.length;i++)db.set(tDA[i].pixels,i*64);
+    const uSize=4+wavBytes.length+2+palBytes.length+2+db.length+4+tfb;
+    const unc=new Uint8Array(uSize);const udv=new DataView(unc.buffer);let uoff=0;
+    udv.setUint32(uoff,wavBytes.length,true);uoff+=4;unc.set(wavBytes,uoff);uoff+=wavBytes.length;
+    udv.setUint16(uoff,NC,true);uoff+=2;unc.set(palBytes,uoff);uoff+=palBytes.length;
+    udv.setUint16(uoff,tDA.length,true);uoff+=2;unc.set(db,uoff);uoff+=db.length;
+    udv.setUint32(uoff,totalFrames,true);uoff+=4;
+    for(const ch of frameChunks){unc.set(ch,uoff);uoff+=ch.length;}
+
+    this.log('Deflating...','info');
+    const defl=await this.compress(unc);
+    const rom=new Uint8Array(16+defl.length);const rdv=new DataView(rom.buffer);
+    rom.set([0x47,0x42,0x41,0x36],0);
+    rdv.setUint16(4,FPS,true);rdv.setUint16(6,w,true);rdv.setUint16(8,h,true);
+    rdv.setUint16(10,outHz,true);rdv.setUint32(12,uSize,true);
+    rom.set(defl,16);
+    this.setProgress(100);this.log(`Done: ${(rom.length/1024).toFixed(1)}KB`,'success');
+    return rom;
+  }
+
+  async compress(data){
+    const ds=new CompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(data);w.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+  drawLB(ctx,video,w,h,isLB){
+    ctx.fillStyle='black';ctx.fillRect(0,0,w,h);
+    const vW=video.videoWidth,vH=video.videoHeight;if(!vW||!vH)return;
+    const vR=vW/vH;const tH=isLB?112:h,tW=w,tR=tW/tH;
+    let dW=tW,dH=tH,dX=0,dY=0;
+    if(vR>tR){dH=tW/vR;dY=(tH-dH)/2;}else{dW=tH*vR;dX=(tW-dW)/2;}
+    if(isLB)dY+=(h-tH)/2;
+    ctx.drawImage(video,0,0,vW,vH,dX,dY,dW,dH);
+  }
+  getDT(x,y,type){
+    if(type==='bayer4'){const b=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];return b[(y%4)*4+(x%4)]/16-.5;}
+    if(type==='bayer2'){const b=[0,2,3,1];return b[(y%2)*2+(x%2)]/4-.5;}
+    return 0;
+  }
+  buildPalette(samples,n){
+    const px=[];const step=samples.length>8e6?12:samples.length>4e6?8:4;
+    for(let i=0;i<samples.length;i+=step){const r=samples[i]&0xf8,g=samples[i+1]&0xf8,b=samples[i+2]&0xf8;px.push((r<<16)|(g<<8)|b);}
+    let boxes=[{pixels:px}];
+    while(boxes.length<n){
+      let bi=-1,bs=-1;
+      for(let i=0;i<boxes.length;i++){
+        if(boxes[i].pixels.length<2)continue;
+        let rMin=255,rMax=0,gMin=255,gMax=0,bMin=255,bMax=0;
+        for(const p of boxes[i].pixels){const r=(p>>16)&0xff,g=(p>>8)&0xff,b=p&0xff;if(r<rMin)rMin=r;if(r>rMax)rMax=r;if(g<gMin)gMin=g;if(g>gMax)gMax=g;if(b<bMin)bMin=b;if(b>bMax)bMax=b;}
+        Object.assign(boxes[i],{rMin,rMax,gMin,gMax,bMin,bMax});
+        const score=Math.max(rMax-rMin,gMax-gMin,bMax-bMin)*Math.log(boxes[i].pixels.length+1);
+        if(score>bs){bs=score;bi=i;}
+      }
+      if(bi===-1)break;
+      const sb=boxes[bi];const rL=sb.rMax-sb.rMin,gL=sb.gMax-sb.gMin,bL=sb.bMax-sb.bMin;
+      let ss=8;if(rL>=gL&&rL>=bL)ss=16;else if(bL>=gL&&bL>=rL)ss=0;
+      sb.pixels.sort((a,b)=>((a>>ss)&0xff)-((b>>ss)&0xff));
+      const mid=Math.floor(sb.pixels.length/2);boxes.push({pixels:sb.pixels.slice(mid)});sb.pixels=sb.pixels.slice(0,mid);
+    }
+    const pal=new Uint32Array(n);
+    for(let i=0;i<n;i++){
+      if(i<boxes.length&&boxes[i].pixels.length>0){
+        let sR=0,sG=0,sB=0;for(const p of boxes[i].pixels){sR+=(p>>16)&0xff;sG+=(p>>8)&0xff;sB+=p&0xff;}
+        const l=boxes[i].pixels.length;pal[i]=(Math.round(sR/l)<<16)|(Math.round(sG/l)<<8)|Math.round(sB/l);
+      }
+    }
+    return pal;
+  }
+  nearestPal(r,g,b,pal){let best=0,minD=Infinity;for(let i=0;i<pal.length;i++){const pr=(pal[i]>>16)&0xff,pg=(pal[i]>>8)&0xff,pb=pal[i]&0xff;const d=(r-pr)**2*2+(g-pg)**2*4+(b-pb)**2*3;if(d<minD){minD=d;best=i;}}return best;}
+  hashTile(t){let h=2166136261;for(let i=0;i<64;i++){h^=t[i];h=Math.imul(h,16777619);}return h>>>0;}
+}
+
+applyPreset('gba_authentic');
+</script>
+</body>
+</html>
